@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neatlogs — Prospect Explorer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0a0f; color: #e0e0e0; }
+
+        .header { padding: 20px 30px; border-bottom: 1px solid #1a1a2e; display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 1.4rem; color: #fff; }
+        .header h1 span { color: #6366f1; }
+
+        .stats-bar { display: flex; gap: 20px; padding: 15px 30px; background: #0f0f1a; border-bottom: 1px solid #1a1a2e; flex-wrap: wrap; }
+        .stat { text-align: center; min-width: 80px; }
+        .stat-value { font-size: 1.5rem; font-weight: 700; color: #6366f1; }
+        .stat-label { font-size: 0.7rem; text-transform: uppercase; color: #888; margin-top: 2px; }
+
+        .controls { padding: 15px 30px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+        .search { flex: 1; min-width: 200px; padding: 10px 14px; border: 1px solid #2a2a3e; border-radius: 8px; background: #12121f; color: #e0e0e0; font-size: 0.9rem; }
+        .search:focus { outline: none; border-color: #6366f1; }
+        .filter-btn { padding: 8px 14px; border: 1px solid #2a2a3e; border-radius: 6px; background: #12121f; color: #aaa; cursor: pointer; font-size: 0.8rem; }
+        .filter-btn.active { border-color: #6366f1; color: #6366f1; background: #1a1a3e; }
+        .filter-btn:hover { border-color: #6366f1; }
+
+        .content { display: flex; height: calc(100vh - 180px); }
+        .list { flex: 1; overflow-y: auto; border-right: 1px solid #1a1a2e; }
+        .detail { width: 420px; overflow-y: auto; padding: 20px; display: none; }
+        .detail.active { display: block; }
+
+        .prospect-row { padding: 12px 30px; border-bottom: 1px solid #111; cursor: pointer; display: flex; align-items: center; gap: 12px; }
+        .prospect-row:hover { background: #12121f; }
+        .prospect-row.selected { background: #1a1a3e; border-left: 3px solid #6366f1; }
+
+        .avatar { width: 36px; height: 36px; border-radius: 50%; background: #2a2a3e; display: flex; align-items: center; justify-content: center; font-size: 0.8rem; font-weight: 600; color: #6366f1; flex-shrink: 0; }
+        .prospect-info { flex: 1; min-width: 0; }
+        .prospect-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .prospect-headline { font-size: 0.75rem; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+        .prospect-meta { display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+        .tier-badge { padding: 2px 8px; border-radius: 4px; font-size: 0.7rem; font-weight: 600; }
+        .tier-a { background: #1a3a1a; color: #4ade80; }
+        .tier-b { background: #3a3a1a; color: #facc15; }
+        .score { font-size: 0.75rem; color: #888; }
+
+        .detail h2 { font-size: 1.1rem; margin-bottom: 4px; }
+        .detail-headline { color: #aaa; font-size: 0.85rem; margin-bottom: 12px; }
+        .detail-section { margin-bottom: 16px; }
+        .detail-section h3 { font-size: 0.75rem; text-transform: uppercase; color: #6366f1; margin-bottom: 6px; }
+        .detail-field { font-size: 0.85rem; margin-bottom: 4px; color: #ccc; }
+        .detail-field strong { color: #fff; }
+        .signal-tag { display: inline-block; padding: 3px 8px; margin: 2px 4px 2px 0; background: #1a1a3e; border-radius: 4px; font-size: 0.7rem; color: #a5b4fc; }
+        .source-tag { display: inline-block; padding: 3px 8px; margin: 2px 4px 2px 0; background: #1a2a1a; border-radius: 4px; font-size: 0.7rem; color: #86efac; }
+        .link { color: #6366f1; text-decoration: none; font-size: 0.8rem; }
+        .link:hover { text-decoration: underline; }
+
+        .empty { text-align: center; padding: 60px 20px; color: #666; }
+        .count { font-size: 0.8rem; color: #666; padding: 8px 30px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1><span>Neatlogs</span> Prospect Explorer</h1>
+        <div id="total-count" style="font-size: 0.85rem; color: #888;"></div>
+    </div>
+
+    <div class="stats-bar" id="stats-bar"></div>
+
+    <div class="controls">
+        <input type="text" class="search" id="search" placeholder="Search by name, company, headline, signals...">
+        <button class="filter-btn active" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="tier-a">Tier A</button>
+        <button class="filter-btn" data-filter="tier-b">Tier B</button>
+        <button class="filter-btn" data-filter="linkedin">LinkedIn</button>
+        <button class="filter-btn" data-filter="twitter">Twitter</button>
+    </div>
+
+    <div class="content">
+        <div class="list" id="prospect-list"></div>
+        <div class="detail" id="detail-panel"></div>
+    </div>
+
+    <script>
+        let allProspects = [];
+        let filteredProspects = [];
+        let activeFilter = 'all';
+        let selectedIndex = -1;
+
+        async function loadData() {
+            const [prospectsRes, statsRes] = await Promise.all([
+                fetch('api/prospects'),
+                fetch('api/stats'),
+            ]);
+            const prospectsData = await prospectsRes.json();
+            const stats = await statsRes.json();
+
+            allProspects = prospectsData.prospects;
+            renderStats(stats);
+            applyFilters();
+        }
+
+        function renderStats(stats) {
+            document.getElementById('total-count').textContent = `${stats.total} prospects`;
+            document.getElementById('stats-bar').innerHTML = `
+                <div class="stat"><div class="stat-value">${stats.total}</div><div class="stat-label">Total</div></div>
+                <div class="stat"><div class="stat-value">${stats.tier_a}</div><div class="stat-label">Tier A</div></div>
+                <div class="stat"><div class="stat-value">${stats.tier_b}</div><div class="stat-label">Tier B</div></div>
+                <div class="stat"><div class="stat-value">${stats.with_linkedin}</div><div class="stat-label">LinkedIn</div></div>
+                <div class="stat"><div class="stat-value">${stats.with_twitter}</div><div class="stat-label">Twitter</div></div>
+                <div class="stat"><div class="stat-value">${stats.with_both}</div><div class="stat-label">Both</div></div>
+            `;
+        }
+
+        function applyFilters() {
+            const query = document.getElementById('search').value.toLowerCase();
+
+            filteredProspects = allProspects.filter(p => {
+                // Text search
+                if (query) {
+                    const searchable = [
+                        p.name, p.headline, p.company, p.current_company, p.location,
+                        ...(p.signals || []), ...(p.sources || [])
+                    ].filter(Boolean).join(' ').toLowerCase();
+                    if (!searchable.includes(query)) return false;
+                }
+
+                // Filter buttons
+                if (activeFilter === 'tier-a' && p.tier !== 'A') return false;
+                if (activeFilter === 'tier-b' && p.tier !== 'B') return false;
+                if (activeFilter === 'linkedin' && !p.linkedin_url) return false;
+                if (activeFilter === 'twitter' && !p.twitter) return false;
+
+                return true;
+            });
+
+            renderList();
+        }
+
+        function renderList() {
+            const list = document.getElementById('prospect-list');
+
+            if (filteredProspects.length === 0) {
+                list.innerHTML = '<div class="empty">No prospects match your filters</div>';
+                return;
+            }
+
+            list.innerHTML = `<div class="count">Showing ${filteredProspects.length} prospects</div>` +
+                filteredProspects.map((p, i) => {
+                    const initials = (p.name || '?').split(' ').map(w => w[0]).join('').substring(0, 2).toUpperCase();
+                    const score = p.score || p.icp_score || 0;
+                    const headline = p.headline || p.company || p.current_company || '';
+                    const tierClass = p.tier === 'A' ? 'tier-a' : p.tier === 'B' ? 'tier-b' : '';
+
+                    return `<div class="prospect-row ${i === selectedIndex ? 'selected' : ''}" onclick="selectProspect(${i})">
+                        <div class="avatar">${initials}</div>
+                        <div class="prospect-info">
+                            <div class="prospect-name">${p.name || 'Unknown'}</div>
+                            <div class="prospect-headline">${headline}</div>
+                        </div>
+                        <div class="prospect-meta">
+                            ${p.tier ? `<span class="tier-badge ${tierClass}">Tier ${p.tier}</span>` : ''}
+                            <span class="score">${score}</span>
+                        </div>
+                    </div>`;
+                }).join('');
+        }
+
+        function selectProspect(index) {
+            selectedIndex = index;
+            const p = filteredProspects[index];
+            const panel = document.getElementById('detail-panel');
+            panel.classList.add('active');
+
+            const score = p.score || p.icp_score || 0;
+            const company = p.current_company || p.company || '';
+            const signals = (p.signals || []).map(s => `<span class="signal-tag">${s}</span>`).join('');
+            const sources = (p.sources || []).map(s => `<span class="source-tag">${s}</span>`).join('');
+            const events = (p.events || []).map(e => `<span class="source-tag">${e}</span>`).join('');
+
+            let experienceHtml = '';
+            if (p.experience && p.experience.length > 0) {
+                experienceHtml = p.experience.map(e =>
+                    `<div class="detail-field">${e.title || ''} ${e.company ? '@ ' + e.company : ''} ${e.duration ? '(' + e.duration + ')' : ''}</div>`
+                ).join('');
+            }
+
+            panel.innerHTML = `
+                <h2>${p.name || 'Unknown'}</h2>
+                <div class="detail-headline">${p.headline || ''}</div>
+
+                <div class="detail-section">
+                    <h3>Profile</h3>
+                    <div class="detail-field"><strong>Company:</strong> ${company}</div>
+                    <div class="detail-field"><strong>Title:</strong> ${p.current_title || p.role || ''}</div>
+                    <div class="detail-field"><strong>Location:</strong> ${p.location || ''}</div>
+                    <div class="detail-field"><strong>Followers:</strong> ${p.followers_linkedin || p.followers_twitter || p.followers || 0}</div>
+                    <div class="detail-field"><strong>Score:</strong> ${score} | <strong>Tier:</strong> ${p.tier || '-'}</div>
+                </div>
+
+                ${p.about ? `<div class="detail-section"><h3>About</h3><div class="detail-field">${p.about}</div></div>` : ''}
+
+                ${signals ? `<div class="detail-section"><h3>Signals</h3><div>${signals}</div></div>` : ''}
+
+                ${experienceHtml ? `<div class="detail-section"><h3>Experience</h3>${experienceHtml}</div>` : ''}
+
+                ${sources ? `<div class="detail-section"><h3>Sources</h3><div>${sources}</div></div>` : ''}
+
+                ${events ? `<div class="detail-section"><h3>Events</h3><div>${events}</div></div>` : ''}
+
+                <div class="detail-section">
+                    <h3>Links</h3>
+                    ${p.linkedin_url ? `<div><a class="link" href="${p.linkedin_url}" target="_blank">LinkedIn Profile</a></div>` : ''}
+                    ${p.twitter ? `<div><a class="link" href="https://x.com/${p.twitter}" target="_blank">@${p.twitter}</a></div>` : ''}
+                    ${p.company_linkedin_url ? `<div><a class="link" href="${p.company_linkedin_url}" target="_blank">Company LinkedIn</a></div>` : ''}
+                </div>
+
+                <div class="detail-section">
+                    <h3>Meta</h3>
+                    <div class="detail-field"><strong>First seen:</strong> ${p.first_seen ? new Date(p.first_seen).toLocaleDateString() : '-'}</div>
+                    <div class="detail-field"><strong>Key:</strong> <span style="font-size:0.7rem; color:#666;">${p._key || ''}</span></div>
+                </div>
+            `;
+
+            renderList();
+        }
+
+        // Event listeners
+        document.getElementById('search').addEventListener('input', applyFilters);
+
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                activeFilter = btn.dataset.filter;
+                applyFilters();
+            });
+        });
+
+        // Load on start
+        loadData();
+    </script>
+</body>
+</html>
